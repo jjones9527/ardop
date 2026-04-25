@@ -44,7 +44,6 @@
 # list all object files and their directories
 # keep sorted by filename
 OBJS = \
-	lib/rawhid/rawhid.o \
 	lib/rockliff/rrs.o \
 	lib/ws_server/ws_server.o \
 	src/common/ARDOPC.o \
@@ -74,8 +73,14 @@ OBJS = \
 
 # Linux-only object files
 OBJS_LIN = \
+	lib/rawhid/rawhid.o \
 	src/linux/ALSASound.o \
 	src/linux/LinSerial.o \
+
+# macOS-only object files
+OBJS_MAC = \
+	src/macos/CoreAudioSound.o \
+	src/macos/MacSerial.o \
 
 # Windows-only object files
 OBJS_WIN = \
@@ -123,10 +128,20 @@ TXT2C ?=
 # Leave empty for OS auto-detection
 WIN32 ?= $(filter $(OS),Windows_NT)
 
+# Detect macOS
+UNAME_S := $(shell uname -s 2>/dev/null)
+
 ifneq ($(WIN32),)
+PLATFORM := windows
 OBJS += $(OBJS_WIN)
 LDLIBS += -lwsock32 -lwinmm -lsetupapi -lws2_32
+else ifeq ($(UNAME_S),Darwin)
+PLATFORM := macos
+OBJS += $(OBJS_MAC)
+LDLIBS += -framework AudioToolbox -framework CoreAudio -framework CoreFoundation
+LDFLAGS := $(filter-out -Xlinker -Map=output.map,$(LDFLAGS))
 else
+PLATFORM := linux
 OBJS += $(OBJS_LIN)
 LDLIBS += -lrt -lasound
 endif
@@ -204,6 +219,8 @@ CLEAN += \
 	$(OBJS:.o=.d) \
 	$(OBJS_LIN) \
 	$(OBJS_LIN:.o=.d) \
+	$(OBJS_MAC) \
+	$(OBJS_MAC:.o=.d) \
 	$(OBJS_WIN) \
 	$(OBJS_WIN:.o=.d) \
 	$(OBJS_EXE) \
