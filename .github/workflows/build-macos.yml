@@ -1,0 +1,33 @@
+name: Build macOS arm64
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build ardopcf
+        run: make
+
+      - name: Strip binary
+        run: strip ardopcf
+
+      - name: Rename binary
+        run: cp ardopcf ardopcf_arm64_macOS
+
+      - name: Create Release and Upload Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ardopcf_arm64_macOS
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
