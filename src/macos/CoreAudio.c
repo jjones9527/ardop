@@ -470,14 +470,26 @@ static void fill_asbd(AudioStreamBasicDescription *asbd, int ch) {
 	asbd->mBytesPerPacket = asbd->mBytesPerFrame * asbd->mFramesPerPacket;
 }
 
-// Find the device map index for an entry in AudioDevices by matching the name.
-// Returns -1 if not found.
-static int device_map_index_for_name(const char *name) {
+// Find the device map index for an entry in AudioDevices by matching the name
+// AND the required scope (capture vs playback).  The scope filter matters when
+// CoreAudio enumerates the same physical device as two separate AudioDeviceIDs
+// — one for input, one for output — which is common for USB CODECs in radios
+// (e.g. the Icom IC-7600's USB Audio CODEC, and similar Yaesu / Kenwood
+// USB-audio interfaces).  Both AudioDevices[] entries share the same name, so
+// the previous name-only lookup could return the playback-only entry when
+// OpenSoundCapture() asked for a capture-capable index.  The capture queue
+// would then bind to the output device's UID, and AudioQueueStart returned
+// kAudioQueueErr_InvalidDevice (-66628 on macOS 26) without ever opening on
+// the HAL side.  Returns -1 if not found.
+static int device_map_index_for_name(const char *name, bool iscapture) {
 	for (int i = 0; i < deviceMapLen && AudioDevices[i] != NULL; ++i) {
-		if (AudioDevices[i]->name != NULL
-			&& strcmp(AudioDevices[i]->name, name) == 0
+		if (AudioDevices[i]->name == NULL
+			|| strcmp(AudioDevices[i]->name, name) != 0
 		)
-			return i;
+			continue;
+		if (iscapture ? !AudioDevices[i]->capture : !AudioDevices[i]->playback)
+			continue;
+		return i;
 	}
 	return -1;
 }
@@ -663,9 +675,10 @@ bool OpenSoundPlayback(char *devstr, int ch) {
 		devstr, AudioDevices[aindex]->name);
 
 	// Translate the matched AudioDevices index into a CoreAudio device UID via
-	// the parallel device map.  Match by name since FindAudioDevice() may have
-	// matched on the alias/description.
-	int mapidx = device_map_index_for_name(AudioDevices[aindex]->name);
+	// the parallel device map.  Match by name AND scope since FindAudioDevice()
+	// may have matched on the alias/description, and because some USB CODECs
+	// enumerate as two AudioDeviceIDs sharing a name (one input, one output).
+	int mapidx = device_map_index_for_name(AudioDevices[aindex]->name, false);
 	CFStringRef uid = (mapidx >= 0) ? deviceUIDs[mapidx] : NULL;
 
 	ring_clear(&playbackRing);
@@ -793,9 +806,10 @@ bool OpenSoundCapture(char *devstr, int ch) {
 		devstr, AudioDevices[aindex]->name);
 
 	// Translate the matched AudioDevices index into a CoreAudio device UID via
-	// the parallel device map.  Match by name since FindAudioDevice() may have
-	// matched on the alias/description.
-	int mapidx = device_map_index_for_name(AudioDevices[aindex]->name);
+	// the parallel device map.  Match by name AND scope since FindAudioDevice()
+	// may have matched on the alias/description, and because some USB CODECs
+	// enumerate as two AudioDeviceIDs sharing a name (one input, one output).
+	int mapidx = device_map_index_for_name(AudioDevices[aindex]->name, true);
 	CFStringRef uid = (mapidx >= 0) ? deviceUIDs[mapidx] : NULL;
 
 	ring_clear(&captureRing);
